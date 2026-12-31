@@ -12,3 +12,7 @@ examples/*/build/
 .env
 __pycache__/
 .pnpm-store
+
+# 本机备份/分析产物（含设备 MAC 与校准数据，勿提交）
+firmware/backup*.bin
+tmp_analysis/

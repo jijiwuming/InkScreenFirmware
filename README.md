@@ -59,6 +59,25 @@
 
 ---
 
+### 1.4 T0 版硬件差异（AESL0213C T0）
+
+后期批次中存在 PCB 重新布板的 **T0 版**（外包装标签不同，主控仍为 TLSR8250，背面只引出 `SWS` 与 `GND` 测试点，无 `TXD`/`RXD`/`3V3` 焊盘）：
+
+| 项目 | V2.1 版（`ZK_TESR21S_V2.1`） | T0 版 |
+| :--- | :--- | :--- |
+| 屏驱动 IC | UC8151 / IL0373 类（`epd_type 0x6c`） | **SSD1680 类** |
+| BUSY 极性 | 低 = 忙，高 = 空闲 | **高 = 忙，低 = 空闲** |
+| 初始化 | `0x4D 0x55` → `0xA9 0x25` → `0xF3 0x0A` | `0x12` → `0x01:F9 00 00` → `0x11:01` → `0x44:00 0F` → `0x45:F9 00 00 00` → `0x3C:05` → `0x21:00 80` → `0x18:80` |
+| 写显存 | `0x10`（黑白）/ `0x13`（红） | `0x24`（黑白）/ `0x26`（红），需先设 `0x4E`/`0x4F` 地址计数器 |
+| 刷新 | `0x04` → `0x12` → `0x02` → `0x07 0xA5` | `0x22 0xF7` → `0x20`（Master Activation）→ `0x10 0x01`（深睡） |
+| GPIO 引脚 | `PWR=PB1 / CS=PD2 / DC=PD3 / RST=PA1 / CLK=PD7 / MOSI=PB7 / BUSY=PA0` | **与 V2.1 相同**（实测验证） |
+| 固件 | `examples/02_epd_bars`、`05_ble_epd`（`firmware/epd_bars.bin`、`ble_epd.bin`） | `examples/06_epd_bars_t0`、`07_ble_epd_t0`（`firmware/epd_bars_t0.bin`、`ble_epd_t0.bin`） |
+
+> 以上 T0 命令流来自对 T0 原厂固件（`0xb1fc` / `0xb188` / `0xb028` / `0xb018`）的反汇编，并已在实机点屏验证（三色条纹 + 绿灯慢闪）。
+> **注意**：V2.1 与 T0 的固件不能互刷——刷错版本屏幕不会刷新（BUSY 超时，红灯快闪）。SWS 烧录与备份流程完全相同。
+
+---
+
 ## 2. SWS 烧录接线（CH343 / CH340 纯单线模式）
 
 **板子的 `RXD` 和 `TXD` 均不接**，只需要 1 颗 **1kΩ 电阻**：
@@ -126,6 +145,8 @@ python3 -m venv .venv
 | `examples/03_ble_uart_bridge/` | 正式版 BLE 5.0 串口透传固件（大 MTU 247B / NUS + `0xFFE0` / AT 指令 + Flash 持久化 / ADC `VBAT` / BLE OTA，详见[说明](examples/03_ble_uart_bridge/README.md)） | `tc32-elf-gcc`（使用内置 `examples/ble_sdk`） |
 | `examples/04_findmy_tag/`      | 超低功耗 Apple FindMy / OpenHaystack 追踪器固件（Deep Retention + 2 秒广播 + `patch_key.py` 密钥注入工具，详见[说明](examples/04_findmy_tag/README.md)）       | `tc32-elf-gcc`（使用内置 `examples/ble_sdk`） |
 | `examples/05_ble_epd/`         | **推荐主力**：自研 InkCard 低功耗三色墨水屏 BLE 5.0 刷图固件（全平台含 iOS 兼容 / PackBits RLE 压缩 / 16K Deep Retention / 电量与低电保护 / 双分区 BLE OTA，详见[说明](examples/05_ble_epd/README.md)） | `tc32-elf-gcc`（使用内置 `examples/ble_sdk`） |
+| `examples/06_epd_bars_t0/`    | **T0 版** 1.6KB 最小裸机三色墨水屏点屏测试（SSD1680 类驱动，黑/白/红三色条纹）                                                                                              | 仅 `tc32-elf-gcc`                             |
+| `examples/07_ble_epd_t0/`     | **T0 版推荐主力**：自研 InkCard 低功耗三色墨水屏 BLE 5.0 刷图固件（SSD1680 类驱动，BLE 协议与网页端与 `05_ble_epd` 通用，详见[说明](examples/07_ble_epd_t0/README.md)） | `tc32-elf-gcc`（使用内置 `examples/ble_sdk`） |
 
 ### 安装 `tc32-elf-gcc` 工具链（Linux / Windows）
 
@@ -159,6 +180,10 @@ make -C examples/03_ble_uart_bridge flash-sws
 
 # 05: 自研 InkCard 墨水屏 BLE 刷图固件（推荐主力）
 make -C examples/05_ble_epd flash-sws
+
+# 06/07: T0 版（SSD1680 类屏驱动）
+make -C examples/06_epd_bars_t0 flash
+make -C examples/07_ble_epd_t0 flash-sws
 ```
 
 ### 新增裸机示例规范
@@ -185,6 +210,8 @@ make -C examples/05_ble_epd flash-sws
   - `findmy_tag_template.bin`：超低功耗 Apple FindMy 追踪器通用模板（不含密钥，用 `examples/04_findmy_tag/patch_key.py` 注入公钥）
   - `uart_echo.bin`：硬件串口自检终端（`01_uart_echo`）
   - `epd_bars.bin`：三色墨水屏点屏自检固件（`02_epd_bars`）
+  - `ble_epd_t0.bin`：**T0 版推荐主力**，自研 InkCard 低功耗三色墨水屏 BLE 刷图 + OTA 固件（`07_ble_epd_t0`）
+  - `epd_bars_t0.bin`：**T0 版**三色墨水屏点屏自检固件（`06_epd_bars_t0`）
   - `ATC_BLE_OEPL.bin`：（旧版兼容保留）第三方蓝牙三色墨水屏固件
 - `scripts/`：纯 SWS 烧录工具（含 Linux/Windows 版 `TLSR825xComFlasher.py` 与 macOS 版 `TLSR825xComFlasher-macos.py`）与一键备份/刷机/清配置/还原脚本
 - `webapp/`：**InkCard 墨水屏卡片助手 & 硬件工具集**（React 19 + Vite 8 + Tailwind CSS v4 + React Router，自动构建部署到 GitHub Pages，本地通过 `pnpm --dir webapp dev` 启动）
